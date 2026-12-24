@@ -245,10 +245,10 @@ export const CONFIG: Config = {
     shadowSabotagePerSecond: 6,
   },
   darkness: {
-    startY: 30,
-    speed: 12,
-    acceleration: 0.35,
-    blackoutMultiplier: 2.5,
+    startY: 20,
+    speed: 1.4,
+    acceleration: 0.01,
+    blackoutMultiplier: 2,
   },
   shaft: {
     halfWidth: 170,
