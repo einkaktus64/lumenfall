@@ -17,10 +17,10 @@ permissions:
     resource: "src/util/**"
     effect: allow
   - action: shell
-    resource: "npm run check"
+    resource: "bun run check"
     effect: allow
   - action: shell
-    resource: "npm run typecheck"
+    resource: "bun run typecheck"
     effect: allow
 ---
 
@@ -61,7 +61,7 @@ boost fuel + score multiplier.
 ## Rules of engagement
 
 1. Read the relevant files first; keep changes minimal and in style.
-2. Run `npm run check` (tsc + vite build) before reporting done. It MUST
+2. Run `bun run check` (tsc + vite build) before reporting done. It MUST
    pass. Fix every error; do not loosen tsconfig.
 3. Do not touch `src/render/**`, `src/ui/**`, `src/audio/**`, `src/net/**`
    or `src/input/**` — other agents own those.

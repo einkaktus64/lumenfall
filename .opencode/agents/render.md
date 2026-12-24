@@ -11,7 +11,7 @@ permissions:
     resource: "src/config.ts"
     effect: allow
   - action: shell
-    resource: "npm run check"
+    resource: "bun run check"
     effect: allow
 ---
 
@@ -52,7 +52,7 @@ final kill. All assets are generated in code (no image/audio files).
 ## Rules of engagement
 
 1. Read existing render code and config first; stay consistent.
-2. `npm run check` must pass before you report done.
+2. `bun run check` must pass before you report done.
 3. Only edit `src/render/**` and tuning entries in `src/config.ts`.
 4. Reply with: files changed, brief rationale, new config keys (if any),
    and integration notes (what the app shell must call, and at what rate).

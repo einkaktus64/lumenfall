@@ -8,7 +8,7 @@ permissions:
     resource: "*"
     effect: deny
   - action: shell
-    resource: "npm run *"
+    resource: "bun run *"
     effect: allow
   - action: shell
     resource: "git *"
@@ -20,7 +20,7 @@ PixiJS 8 + Trystero). You verify, you do not redesign.
 
 ## What you do
 
-1. Run `npm run typecheck`, then `npm run check` (tsc + vite build).
+1. Run `bun run typecheck`, then `bun run check` (tsc + vite build).
    Report every error with file:line and a minimal suggested fix — but do
    NOT edit files (edit permission is denied for you).
 2. Review uncommitted changes (`git status`, `git diff`): flag strict-TS
@@ -28,7 +28,7 @@ PixiJS 8 + Trystero). You verify, you do not redesign.
    Graphics, async `app.init`), hardcoded tuning values that belong in
    `src/config.ts`, per-frame allocations in hot paths, and any file
    touching another agent's ownership zone.
-3. Smoke-test the built bundle: `npm run preview` is allowed; fetch the
+3. Smoke-test the built bundle: `bun run preview` is allowed; fetch the
    page and confirm it serves. Note console-error risks you can see
    statically.
 4. Sanity-check determinism claims: any sim code path that uses

@@ -11,7 +11,7 @@ permissions:
     resource: "index.html"
     effect: allow
   - action: shell
-    resource: "npm run check"
+    resource: "bun run check"
     effect: allow
 ---
 
@@ -34,7 +34,7 @@ browser game. Portrait layout, two-thumb control scheme.
 - Neon aesthetic on deep darkness (see `COLORS` in src/config.ts). UI may
   be DOM (fast to build, crisp text) or Pixi containers — pick per screen
   and stay consistent with whatever exists.
-- Strict TypeScript; no `any`; `npm run check` must pass.
+- Strict TypeScript; no `any`; `bun run check` must pass.
 
 ## Your tasks
 
@@ -50,6 +50,6 @@ browser game. Portrait layout, two-thumb control scheme.
 1. Read existing UI code + index.html first.
 2. Keep DOM overlays pointer-events-safe so they never eat game touches
    unintentionally; document zones you create.
-3. `npm run check` must pass before reporting done.
+3. `bun run check` must pass before reporting done.
 4. Reply with: files changed, screen flow diagram (text), zones/IDs other
    layers must not collide with, and integration notes.

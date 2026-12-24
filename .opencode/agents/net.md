@@ -11,7 +11,7 @@ permissions:
     resource: "src/types.ts"
     effect: allow
   - action: shell
-    resource: "npm run check"
+    resource: "bun run check"
     effect: allow
 ---
 
@@ -49,7 +49,7 @@ You are the multiplayer specialist for **Lumenfall**. Serverless P2P via
 ## Rules of engagement
 
 1. Read src/types.ts and the World snapshot shape before designing.
-2. `npm run check` must pass before reporting done.
+2. `bun run check` must pass before reporting done.
 3. Only edit `src/net/**` (and src/types.ts when the contract must grow —
    flag every such change in your report).
 4. Reply with: files changed, protocol message flow (text), latency/

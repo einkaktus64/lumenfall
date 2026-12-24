@@ -8,7 +8,7 @@ permissions:
     resource: "src/audio/**"
     effect: allow
   - action: shell
-    resource: "npm run check"
+    resource: "bun run check"
     effect: allow
 ---
 
@@ -25,7 +25,7 @@ in code with the WebAudio API — **no audio files, no samples**.
 - Volumes come from `Settings` (volumeMaster/Music/Sfx in src/config.ts).
 - AudioContext must be created/resumed on first user gesture (mobile
   autoplay policies). Guard everything; never throw into the game loop.
-- Strict TypeScript; `npm run check` must pass; zero allocations per
+- Strict TypeScript; `bun run check` must pass; zero allocations per
   event in hot paths where avoidable (reuse nodes/params).
 
 ## Your tasks
@@ -42,6 +42,6 @@ in code with the WebAudio API — **no audio files, no samples**.
 1. Read existing audio code and GameEvent shape first.
 2. Keep the public API tiny: `init()`, `unlock()`, `handleEvents(events)`,
    `setSettings(s)`, `dispose()`.
-3. `npm run check` must pass before reporting done.
+3. `bun run check` must pass before reporting done.
 4. Reply with: files changed, event→sound mapping table, and how the app
    shell should feed events each tick.

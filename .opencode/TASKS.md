@@ -1,7 +1,7 @@
 # Lumenfall — Delegatable Task Catalog
 
 Every task below is self-contained: clear inputs, clear deliverables, one
-owner agent, and a machine-checkable acceptance bar (`npm run check`
+owner agent, and a machine-checkable acceptance bar (`bun run check`
 passes). Hand a task to the named agent **as-is** — the prompt in each
 section is written to be paste-ready.
 
@@ -33,7 +33,7 @@ outside their zone, so tasks can run in parallel without collisions.
 > `touchstart/move/end` with identifier tracking. Honor `Settings`
 > (sensitivity, controlSize, leftHanded). Emit `InputMessage`-shaped intent
 > (mx, my, flags, seq). Prevent default on all game touches.
-> Acceptance: `npm run check` passes; no `any`; zero DOM listeners leak
+> Acceptance: `bun run check` passes; no `any`; zero DOM listeners leak
 > (provide `dispose()`).
 
 ## T2 — Shaft renderer (agent: `render`)
@@ -47,7 +47,7 @@ outside their zone, so tasks can run in parallel without collisions.
 > streaks, blackout dimming). Use `SlotRing` particle pools; additive glow;
 > honor `Settings.reduceShake/reduceFlashing`. Expose
 > `Renderer.sync(snapshot, events)` called once per rendered frame.
-> Acceptance: `npm run check` passes; no per-frame allocations in
+> Acceptance: `bun run check` passes; no per-frame allocations in
 > `sync()`; 60 FPS target documented.
 
 ## T3 — HUD & results (agent: `ui`)
@@ -58,7 +58,7 @@ outside their zone, so tasks can run in parallel without collisions.
 > mini ranking of sparks by score; and the results screen with placement,
 > score breakdown and awards. Respect safe areas and portrait layout;
 > pointer-events must not block game touches outside buttons.
-> Acceptance: `npm run check` passes; HUD updates from a
+> Acceptance: `bun run check` passes; HUD updates from a
 > `updateHud(snapshot)` entry point; no layout thrash per frame.
 
 ## T4 — Audio engine (agent: `audio`)
@@ -70,7 +70,7 @@ outside their zone, so tasks can run in parallel without collisions.
 > shadow, revive, powerup, warn, flip, end); adaptive music layers that
 > thicken as darkness nears and during Blackout. API: `init()`, `unlock()`,
 > `handleEvents(events)`, `setSettings()`, `dispose()`.
-> Acceptance: `npm run check` passes; no exceptions when context is
+> Acceptance: `bun run check` passes; no exceptions when context is
 > suspended; zero file assets.
 
 ## T5 — Bots (agent: `sim`)
@@ -83,7 +83,7 @@ outside their zone, so tasks can run in parallel without collisions.
 > use wall-kick chains. Seeded via `RNG` so daily challenges are
 > deterministic. Also expose `BotController.attach(player, difficulty)`
 > and detach on match end.
-> Acceptance: `npm run check` passes; a 3-bot match runs 180 s without
+> Acceptance: `bun run check` passes; a 3-bot match runs 180 s without
 > exceptions or NaN positions.
 
 ## T6 — Power-ups (agent: `sim`)
@@ -95,7 +95,7 @@ outside their zone, so tasks can run in parallel without collisions.
 > `powerupT` lifetimes: chain lightning (zaps nearest rivals), black hole
 > (pull zone), decoy (fake spark), time shard (slows others), mirror
 > shield (reflects one dash). Emit `powerup` GameEvents.
-> Acceptance: `npm run check` passes; each power-up has a config block;
+> Acceptance: `bun run check` passes; each power-up has a config block;
 > effects are bounded and can't crash the tick.
 
 ## T7 — Multiplayer rooms (agent: `net`)
@@ -108,7 +108,7 @@ outside their zone, so tasks can run in parallel without collisions.
 > start/finish handshake, rematch. Clients predict locally and
 > interpolate; host reconciles by input `seq`. Bots replace disconnects;
 > if the host leaves, all clients end the match cleanly.
-> Acceptance: `npm run check` passes; works with 2 tabs on one machine;
+> Acceptance: `bun run check` passes; works with 2 tabs on one machine;
 > no reliance on any server you wrote.
 
 ## T8 — Tutorial (agent: `ui` + `sim`)
@@ -118,7 +118,7 @@ outside their zone, so tasks can run in parallel without collisions.
 > wall kick → grab power-up) with ghost prompts, gated on real player
 > actions (not timers), skippable, persisted completion in localStorage
 > (`lumenfall.tutorial.v1`).
-> Acceptance: `npm run check` passes; steps advance only on matching
+> Acceptance: `bun run check` passes; steps advance only on matching
 > input; works on a 390×844 viewport.
 
 ## T9 — Deploy + README (agent: none — coordinator task)
@@ -129,7 +129,7 @@ outside their zone, so tasks can run in parallel without collisions.
 > `README.md` with: what the game is, controls table (keyboard, touch,
 > gamepad), modes, settings, local dev commands, and the Pages URL.
 > Vite `base` is already `/lumenfall/`.
-> Acceptance: workflow YAML is valid; `npm run check` passes; README
+> Acceptance: workflow YAML is valid; `bun run check` passes; README
 > documents every control scheme.
 
 ## T10 — QA sweep (agent: `qa`)
