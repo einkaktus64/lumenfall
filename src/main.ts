@@ -1,27 +1,16 @@
-import { Application, Graphics } from 'pixi.js';
+import { App } from './app/App';
 
 async function boot(): Promise<void> {
-  const app = new Application();
-  // PixiJS v8: try WebGPU first, fall back to WebGL automatically.
-  await app.init({
-    resizeTo: window,
-    antialias: true,
-    background: 0x05060a,
-    preference: 'webgpu',
-  });
-
   const host = document.getElementById('app');
-  if (host) host.appendChild(app.canvas);
-
-  const g = new Graphics();
-  g.rect(60, 60, 120, 120).fill(0x00ffcc);
-  g.circle(220, 220, 40).fill(0xff00aa);
-  app.stage.addChild(g);
-
-  const boot = document.getElementById('boot');
-  if (boot) boot.remove();
-
-  console.log('Lumenfall boot ok, renderer:', app.renderer.type);
+  if (!host) throw new Error('#app host element missing');
+  const app = await App.start(host);
+  // Expose for debugging in the console.
+  (window as unknown as Record<string, unknown>)['lumenfall'] = app;
+  document.getElementById('boot')?.remove();
 }
 
-void boot();
+boot().catch((err: unknown) => {
+  console.error('Lumenfall failed to start:', err);
+  const boot = document.getElementById('boot');
+  if (boot) boot.textContent = 'Failed to start — please reload.';
+});
