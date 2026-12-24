@@ -1,0 +1,22 @@
+{
+  "name": "lumenfall",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Lumenfall - a fast-paced competitive action game for the browser",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "pixi.js": "^8.24.0",
+    "trystero": "^0.27.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
