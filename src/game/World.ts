@@ -1,5 +1,5 @@
 import { CONFIG } from '../config';
-import { PowerUpType, ShaftPhase, PlayerSnapshot, WorldSnapshot } from '../types';
+import { PowerUpType, POWERUP_TYPES, ShaftPhase, WorldSnapshot } from '../types';
 import { PHASE_ORDER } from '../types';
 import { Player } from './Player';
 import { RNG } from '../util/rng';
@@ -108,20 +108,22 @@ export class World {
     this.updateDarkness(dt);
     this.updatePhase(dt);
     this.updateHazards(dt);
-    this.updatePickups(dt);
 
     for (const p of this.players) {
-      this.applyActions(p, dt);
+      if (p.isBot && p.bot) p.bot.decide(dt, this);
+      this.applyActions(p);
       p.integrate(dt, this.gravityDir, this.windX);
       this.resolveBounds(p);
+      this.resolveHazards(p);
       this.drainLight(p, dt);
       p.tickCombo(dt);
       this.scorePlayer(p, dt);
       this.updateShadow(p, dt);
     }
 
-    this.resolveCombat(dt);
+    this.resolveCombat();
     this.resolvePickupCollision();
+    this.updatePickups(dt);
 
     if (this.time >= CONFIG.sim.matchSeconds) this.endMatch();
   }
@@ -214,6 +216,29 @@ export class World {
     }
   }
 
+  private updatePickups(dt: number): void {
+    // Only the authoritative host spawns power-ups.
+    if (!this.opts.authoritative) return;
+    this.pickupTimer -= dt;
+    while (this.pickupTimer <= 0) {
+      this.pickupTimer += CONFIG.powerups.spawnInterval;
+      if (this.pickups.length < CONFIG.powerups.maxActive) this.spawnPickup();
+    }
+  }
+
+  private spawnPickup(): void {
+    const hw = CONFIG.shaft.halfWidth;
+    const top = CONFIG.darkness.startY;
+    const floor = CONFIG.shaft.floorY;
+    this.pickups.push({
+      id: this.pickupSeq++,
+      type: this.rng.pick(POWERUP_TYPES),
+      x: this.rng.range(-hw, hw),
+      y: this.rng.range(top, floor),
+      age: 0,
+    });
+  }
+
   /** Laser + platform collisions for one player. */
   private resolveHazards(p: Player): void {
     if (p.shadow) return;
@@ -273,6 +298,104 @@ export class World {
       this.usePowerUp(p);
     }
     p.wantPowerUp = false;
+  }
+
+  /** Grant a held power-up to the player (starts its effect lifetime). */
+  private usePowerUp(p: Player): void {
+    if (p.powerup === null || p.shadow) return;
+    p.powerupT = CONFIG.powerups.duration;
+    p.chainAction();
+    this.events.push({
+      type: 'powerup',
+      x: p.x,
+      y: p.y,
+      intensity: 0.8,
+      playerId: p.id,
+    });
+  }
+
+  /** Players collect power-up pickups on contact, filling their one slot. */
+  private resolvePickupCollision(): void {
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const pk = this.pickups[i];
+      if (!pk) continue;
+      for (const p of this.players) {
+        if (p.shadow || p.powerup !== null) continue;
+        if (dist(p.x, p.y, pk.x, pk.y) < p.radius + CONFIG.player.baseRadius) {
+          p.powerup = pk.type;
+          p.powerupT = 0; // held, not yet active until used
+          this.pickups.splice(i, 1);
+          this.events.push({
+            type: 'powerup',
+            x: pk.x,
+            y: pk.y,
+            intensity: 0.6,
+            playerId: p.id,
+          });
+          break;
+        }
+      }
+    }
+  }
+
+  /** Dash vs dash combat: counters within the window, otherwise light steal + refund. */
+  private resolveCombat(): void {
+    const dash = CONFIG.dash;
+    const bounce = CONFIG.player.bounce;
+    const players = this.players;
+    const now = this.time;
+    for (let i = 0; i < players.length; i++) {
+      const a = players[i];
+      if (!a || a.shadow || a.dashT <= 0) continue;
+      for (let j = i + 1; j < players.length; j++) {
+        const b = players[j];
+        if (!b || b === a || b.shadow) continue;
+        if (dist(a.x, a.y, b.x, b.y) > a.radius + b.radius) continue;
+
+        const aDash = a.dashT > 0;
+        const bDash = b.dashT > 0;
+        if (aDash && bDash) {
+          const counter =
+            Math.abs(a.dashStartedAt - b.dashStartedAt) <= dash.counterWindow;
+          if (counter) {
+            // Mutual counter: reflect both dashers, no light changes.
+            a.vx = -a.vx * bounce;
+            a.vy = -a.vy * bounce;
+            b.vx = -b.vx * bounce;
+            b.vy = -b.vy * bounce;
+            a.chainAction();
+            b.chainAction();
+            this.events.push({
+              type: 'counter',
+              x: a.x,
+              y: a.y,
+              intensity: 0.9,
+              playerId: a.id,
+            });
+            continue;
+          }
+        }
+        if (aDash) this.applyDashHit(a, b, now);
+        else if (bDash) this.applyDashHit(b, a, now);
+      }
+    }
+  }
+
+  private applyDashHit(attacker: Player, target: Player, now: number): void {
+    const dash = CONFIG.dash;
+    const stole = Math.min(dash.stealOnHit, target.light);
+    target.gainLight(-stole);
+    attacker.gainLight(dash.refundOnHit);
+    attacker.chainAction();
+    target.hitByDashAt = now;
+    this.events.push({
+      type: 'hit',
+      x: attacker.x,
+      y: attacker.y,
+      intensity: 0.8,
+      playerId: attacker.id,
+    });
+    if (target.light <= 0) this.makeShadow(target);
   }
 
   /** Walls, floor, darkness and edge-grinding for one player. */

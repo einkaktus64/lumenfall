@@ -1,4 +1,5 @@
 import { CONFIG } from '../config';
+import type { Bot } from './Bot';
 import { PowerUpType, PlayerSnapshot } from '../types';
 import { clamp } from '../util/math';
 
@@ -11,6 +12,8 @@ export class Player {
   readonly seat: number;
   name: string;
   isBot: boolean;
+  /** Set by Bot.attach; World drives the bot each tick through this link. */
+  bot: Bot | null = null;
 
   x = 0;
   y = 0;

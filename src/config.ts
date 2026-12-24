@@ -152,6 +152,36 @@ export interface Config {
     aggressionHard: number;
     /** How well a bot avoids darkness (0..1). */
     darknessAwareness: number;
+    /** Light reserve a bot refuses to dash below. */
+    dashReserveLight: number;
+    /** Min alignment (dot) with a rival to commit to a dash at them. */
+    dashAlignMin: number;
+    /** Max range (px) to dash at a rival. */
+    dashRange: number;
+    /** Margin (px) above the darkness leading edge before retreating downward. */
+    retreatMargin: number;
+    /** Ideal buffer (px) below the darkness leading edge when retreating. */
+    safeMargin: number;
+    /** Base chance per decision to use a held power-up. */
+    powerupUseChance: number;
+    /** Base chance per decision to hug a wall for edge-grind light. */
+    edgeGrindChance: number;
+    /** Max range (px) to chase a light pickup. */
+    pickupChaseRange: number;
+    /** Max range (px) to treat a rival as a combat target. */
+    combatRange: number;
+    /** Chance a bot ignores the darkness retreat (easy "yolo" factor base). */
+    dangerIgnore: number;
+    /** When a pickup is this fraction of rival distance, prefer the pickup. */
+    chaseRivalWeight: number;
+    /** Idle drift target offset below the bot (px). */
+    idleDriftDown: number;
+    /** Combo timer (s) below which a bot acts to keep the chain alive. */
+    comboMaintainWindow: number;
+    /** Extra floor buffer (px) before fast-falling. */
+    safeFloorBuffer: number;
+    /** Jitter (s) added to each reaction interval. */
+    reactionJitter: number;
   };
 
   effects: {
@@ -284,6 +314,21 @@ export const CONFIG: Config = {
     aggressionMedium: 0.6,
     aggressionHard: 0.9,
     darknessAwareness: 0.8,
+    dashReserveLight: 15,
+    dashAlignMin: 0.5,
+    dashRange: 300,
+    retreatMargin: 180,
+    safeMargin: 220,
+    powerupUseChance: 0.3,
+    edgeGrindChance: 0.35,
+    pickupChaseRange: 300,
+    combatRange: 450,
+    dangerIgnore: 0.15,
+    chaseRivalWeight: 0.75,
+    idleDriftDown: 120,
+    comboMaintainWindow: 1,
+    safeFloorBuffer: 40,
+    reactionJitter: 0.08,
   },
   effects: {
     shakeOnHit: 12,
