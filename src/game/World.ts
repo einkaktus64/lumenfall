@@ -210,9 +210,16 @@ export class World {
   private updateHazards(dt: number): void {
     const mid = (CONFIG.darkness.startY + CONFIG.shaft.floorY) / 2;
     for (const m of this.mirrors) m.angle += CONFIG.phases.mirrorSpeed * dt;
-    for (const p of this.platforms) {
+    // Crumble platforms expire and respawn; remove dead ones so they don't
+    // stack-spawn replacements every tick.
+    for (let i = this.platforms.length - 1; i >= 0; i--) {
+      const p = this.platforms[i];
+      if (!p) continue;
       p.life -= dt;
-      if (p.life <= 0) this.spawnPlatform(mid);
+      if (p.life <= 0) {
+        this.platforms.splice(i, 1);
+        this.spawnPlatform(mid);
+      }
     }
   }
 
