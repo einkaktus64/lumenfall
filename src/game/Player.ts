@@ -32,6 +32,7 @@ export class Player {
   wallKickCooldown = 0;
   nearMissCd = 0;
   kickChain = 0;
+  firstBlood = false;
 
   powerup: PowerUpType | null = null;
   powerupT = 0;
@@ -169,6 +170,7 @@ export class Player {
       powerupT: this.powerupT,
       dashing: this.dashT > 0,
       kickChain: this.kickChain,
+      firstBlood: this.firstBlood,
       seat: this.seat,
     };
   }

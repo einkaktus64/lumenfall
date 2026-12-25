@@ -65,6 +65,8 @@ export interface PlayerSnapshot {
   dashing: boolean;
   /** Wall-kick chain count. */
   kickChain: number;
+  /** True if this player scored the match's first kill. */
+  firstBlood: boolean;
   /** Color seat index. */
   seat: number;
 }
