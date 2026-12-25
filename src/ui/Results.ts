@@ -30,8 +30,8 @@ interface DerivedAwards {
   mostLight: string | null;
   /** Player id with the highest current combo (proxy for "longest combo"). */
   longestCombo: string | null;
-  /** First blood: not derivable from the snapshot (no kill feed). */
-  firstBlood: null;
+  /** Player id that scored the match's first kill (from `firstBlood` flag). */
+  firstBlood: string | null;
 }
 
 /** Injected, self-contained styles (scoped to the PFX prefix). */
@@ -216,8 +216,8 @@ function ensureStyles(root: HTMLElement): void {
  *     carries current light, not a banked total; using current as proxy).
  *   - 'Longest Combo'       -> player with highest `combo` (snapshot only
  *     carries current combo, not a peak; using current as proxy).
- *   - 'First Blood'         -> NOT derivable (no kill/death feed or
- *     timestamps in the snapshot); reported as null and shown as empty.
+ *   - 'First Blood'         -> player whose snapshot entry has `firstBlood ===
+ *     true`; shown as empty when no player claimed it.
  */
 export class Results {
   private readonly container: HTMLElement;
@@ -297,7 +297,7 @@ export class Results {
     const placements = this._computePlacements(snapshot, names);
     this._renderPlacements(placements);
     const awards = this._deriveAwards(snapshot);
-    this._renderAwards(awards);
+    this._renderAwards(awards, names);
 
     this.elBtnRematch.onclick = () => {
       callbacks.onRematch();
@@ -369,8 +369,8 @@ export class Results {
   private _deriveAwards(snapshot: WorldSnapshot): DerivedAwards {
     const mostLight = this._bestBy(snapshot.players, (p) => p.light);
     const longestCombo = this._bestBy(snapshot.players, (p) => p.combo);
-    // First blood cannot be derived: no kill/death feed or timestamps in the snapshot.
-    const firstBlood: null = null;
+    const firstBloodPlayer = snapshot.players.find((p) => p.firstBlood === true);
+    const firstBlood = firstBloodPlayer ? firstBloodPlayer.id : null;
     return { mostLight, longestCombo, firstBlood };
   }
 
@@ -387,12 +387,23 @@ export class Results {
     return players.length > 0 ? best : null;
   }
 
-  private _renderAwards(awards: DerivedAwards): void {
+  private _renderAwards(awards: DerivedAwards, names: Map<string, string>): void {
     this.elAwards.textContent = '';
-    const chips: Array<{ label: string; value: string | null; empty: boolean }> = [
+    const chips: Array<{
+      label: string;
+      value: string | null;
+      empty: boolean;
+      /** Resolved display name, used instead of the raw id suffix when set. */
+      name?: string;
+    }> = [
       { label: 'Most Light Banked', value: awards.mostLight, empty: awards.mostLight === null },
       { label: 'Longest Combo', value: awards.longestCombo, empty: awards.longestCombo === null },
-      { label: 'First Blood', value: awards.firstBlood, empty: true },
+      {
+        label: 'First Blood',
+        value: awards.firstBlood,
+        empty: awards.firstBlood === null,
+        name: awards.firstBlood ? this._playerName(awards.firstBlood, names) : undefined,
+      },
     ];
     for (const chip of chips) {
       const el = document.createElement('div');
@@ -406,12 +417,16 @@ export class Results {
       el.appendChild(label);
       if (!chip.empty && chip.value) {
         const name = document.createElement('span');
-        name.textContent = `— ${chip.value.slice(-4)}`;
+        name.textContent = `— ${chip.name ?? chip.value.slice(-4)}`;
         name.style.color = '#8a93a8';
         name.style.fontWeight = '600';
         el.appendChild(name);
       }
       this.elAwards.appendChild(el);
     }
+  }
+
+  private _playerName(id: string, names: Map<string, string>): string {
+    return names.get(id) ?? `Player ${id.slice(-4)}`;
   }
 }

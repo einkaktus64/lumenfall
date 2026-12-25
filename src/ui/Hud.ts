@@ -223,6 +223,22 @@ const STYLES = `
 }
 #${PFX} .ranking-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.9; }
 #${PFX} .ranking-score { font-variant-numeric: tabular-nums; opacity: 0.8; }
+
+/* Responsive polish: scale fonts and tighten the light bar on small portrait
+   screens so panels never overlap at 390x844 or 360x640 viewports. The
+   absolute panel tops are already safe at those sizes; this block scales the
+   typography and bar width down instead of moving panels into each other. */
+@media (max-width: 375px), (max-height: 660px) {
+  #${PFX} { font-size: 11px; }
+  #${PFX} .timer { font-size: clamp(20px, 5.5vw, 26px); }
+  #${PFX} .combo { font-size: clamp(26px, 7vw, 34px); }
+  #${PFX} .value { font-size: clamp(13px, 3.5vw, 18px); }
+  #${PFX} .label { font-size: 9px; }
+  #${PFX} .bar-track { width: clamp(110px, 28vw, 150px); }
+  #${PFX} .panel { gap: 4px; }
+  #${PFX} .ranking { width: clamp(140px, 38vw, 170px); }
+  #${PFX} .powerup-slot { width: 38px; height: 38px; font-size: 18px; }
+}
 `;
 
 let styleInjected = false;
@@ -377,6 +393,11 @@ export class Hud {
     return 1 + Math.min(max - 1, Math.floor(combo / Math.max(1, CONFIG.combo.window / 2)));
   }
 
+  /** Format a displayed number consistently: integers only, no float noise. */
+  private _fmt(n: number): string {
+    return String(Math.round(n));
+  }
+
   /**
    * Apply a `WorldSnapshot` to the HUD. Called every frame; only mutates the
    * DOM when a displayed value actually changes.
@@ -417,7 +438,7 @@ export class Hud {
       const lightColor = seatColor(local.seat);
 
       if (this.last.light !== light) {
-        this.elLightValue.textContent = String(light);
+        this.elLightValue.textContent = this._fmt(light);
         this.elLightFill.style.backgroundColor = lightColor;
         this.elLightFill.style.width = `${light}%`;
         this.last.light = light;
@@ -444,7 +465,7 @@ export class Hud {
       const comboDropped =
         comboChanged && this.last.combo !== null && combo < this.last.combo;
       if (comboChanged) {
-        this.elCombo.textContent = String(combo);
+        this.elCombo.textContent = this._fmt(combo);
         this.elCombo.classList.toggle('zero', combo === 0);
         this.last.combo = combo;
       }
@@ -511,7 +532,7 @@ export class Hud {
       const name = this._mk('span', 'ranking-name');
       name.textContent = entry.name;
       const score = this._mk('span', 'ranking-score');
-      score.textContent = String(entry.score);
+      score.textContent = this._fmt(entry.score);
       row.appendChild(dot);
       row.appendChild(name);
       row.appendChild(score);

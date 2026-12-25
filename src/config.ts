@@ -254,7 +254,7 @@ export const CONFIG: Config = {
     wallKickImpulse: 260,
   },
   dash: {
-    cost: 10,
+    cost: 9,
     impulse: 520,
     activeDuration: 0.18,
     cooldown: 0.35,
@@ -265,11 +265,11 @@ export const CONFIG: Config = {
   combo: {
     window: 3,
     maxMultiplier: 5,
-    lightPerStep: 2,
+    lightPerStep: 3,
   },
   light: {
     nearMiss: 3,
-    edgeGrindPerSecond: 4,
+    edgeGrindPerSecond: 3,
     wallKickChain: 2,
     shadowSteal: 15,
     shadowSabotagePerSecond: 6,
@@ -277,7 +277,7 @@ export const CONFIG: Config = {
   darkness: {
     startY: 20,
     speed: 1.4,
-    acceleration: 0.01,
+    acceleration: 0.012,
     blackoutMultiplier: 2,
   },
   shaft: {
@@ -298,8 +298,8 @@ export const CONFIG: Config = {
   },
   powerups: {
     duration: 6,
-    spawnInterval: 8,
-    maxActive: 3,
+    spawnInterval: 6,
+    maxActive: 4,
     chainJumps: 3,
     chainLight: 12,
     blackHoleRadius: 120,

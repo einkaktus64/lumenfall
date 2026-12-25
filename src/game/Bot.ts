@@ -13,6 +13,7 @@ export interface BotWorldView {
   gravityDir: number;
   players: ReadonlyArray<Player>;
   pickups: ReadonlyArray<{ x: number; y: number }>;
+  decoys: ReadonlyArray<{ x: number; y: number }>;
   time: number;
 }
 
@@ -138,10 +139,10 @@ export class Bot {
     const retreating =
       margin < dangerMargin && rng.next() > c.dangerIgnore * (1 - aggression);
 
-    const rival = this.nearestRival(p, w);
-    const rivalDist = rival ? dist(p.x, p.y, rival.x, rival.y) : Infinity;
+    // ---- target selection (rivals and decoys) ----
+    const combat = this.selectCombatTarget(p, w);
+    const rivalDist = combat ? combat.dist : Infinity;
 
-    // ---- target selection ----
     let tx = p.x;
     let ty = p.y;
 
@@ -154,14 +155,14 @@ export class Bot {
       const pickupDist = pickup ? dist(p.x, p.y, pickup.x, pickup.y) : Infinity;
       const chaseLight =
         p.light < pl.maxLight && pickup && pickupDist < c.pickupChaseRange;
-      const fight = rival && rivalDist < c.combatRange;
+      const fight = combat && rivalDist < c.combatRange;
 
       if (chaseLight && (!fight || pickupDist < rivalDist * c.chaseRivalWeight)) {
         tx = pickup.x;
         ty = pickup.y;
       } else if (fight) {
-        tx = rival.x;
-        ty = rival.y;
+        tx = combat.x;
+        ty = combat.y;
       } else if (rng.chance(c.edgeGrindChance)) {
         tx = p.x >= 0 ? hw - r : -hw + r;
         ty = p.y;
@@ -185,16 +186,16 @@ export class Bot {
     const canDash =
       p.dashCooldown <= 0 && !p.shadow && p.light >= CONFIG.dash.cost + c.dashReserveLight;
 
-    if (canDash && rival) {
-      const dx = rival.x - p.x;
-      const dy = rival.y - p.y;
+    if (canDash && combat) {
+      const dx = combat.x - p.x;
+      const dy = combat.y - p.y;
       const d = Math.hypot(dx, dy) || 1;
       const dirX = dx / d;
       const dirY = dy / d;
       const ahead = dirX * mx + dirY * my > c.dashAlignMin;
       // Never dash up into the curtain unless already well clear of it.
       const safe = dirY >= 0 || margin > dangerMargin;
-      if (d < c.dashRange && ahead && safe && rng.next() < aggression) {
+      if (rivalDist < c.dashRange && ahead && safe && rng.next() < aggression) {
         this.wantDash = true;
         this.dashX = dirX;
         this.dashY = dirY;
@@ -230,7 +231,7 @@ export class Bot {
 
     // ---- power-up ----
     if (p.powerup !== null && p.powerupT <= 0 && !p.shadow) {
-      const rivalClose = rival && rivalDist < c.combatRange * 0.6;
+      const rivalClose = combat && rivalDist < c.combatRange * 0.6;
       let chance = c.powerupUseChance * (0.5 + aggression);
       if (retreating || rivalClose) chance *= 1 + aggression;
       if (rng.next() < chance) this.wantPowerUp = true;
@@ -248,18 +249,39 @@ export class Bot {
     }
   }
 
-  private nearestRival(p: Player, w: BotWorldView): Player | null {
-    let best: Player | null = null;
-    let bestD = Infinity;
+  /** Pick the best combat target among real rivals and decoys.
+   * Decoys have their distance inflated by a difficulty-based penalty, so
+   * easy bots are fooled most readily and hard bots see through them. */
+  private selectCombatTarget(
+    p: Player,
+    w: BotWorldView,
+  ): { x: number; y: number; dist: number } | null {
+    let best: { x: number; y: number; dist: number } | null = null;
+    const consider = (x: number, y: number, d: number): void => {
+      if (best === null || d < best.dist) best = { x, y, dist: d };
+    };
     for (const other of w.players) {
       if (other === p || other.shadow) continue;
-      const d = dist(p.x, p.y, other.x, other.y);
-      if (d < bestD) {
-        bestD = d;
-        best = other;
-      }
+      consider(other.x, other.y, dist(p.x, p.y, other.x, other.y));
+    }
+    const penalty = this.decoyPenalty();
+    for (const d of w.decoys) {
+      consider(d.x, d.y, dist(p.x, p.y, d.x, d.y) * penalty);
     }
     return best;
+  }
+
+  /** Distance inflation applied to decoys when bots pick a target.
+   * 1.0 = fully fooled; higher = more likely to ignore the decoy. */
+  private decoyPenalty(): number {
+    switch (this.difficulty) {
+      case 'easy':
+        return 1.0;
+      case 'medium':
+        return 1.75;
+      case 'hard':
+        return 2.5;
+    }
   }
 
   private nearestPickup(

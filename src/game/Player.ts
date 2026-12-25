@@ -36,6 +36,8 @@ export class Player {
 
   powerup: PowerUpType | null = null;
   powerupT = 0;
+  /** Time-shard slow timer (s remaining); scales move speed while > 0. */
+  slowT = 0;
   fastFall = false;
 
   /** Set true the moment a dash begins; the World uses it for counters. */
@@ -112,8 +114,9 @@ export class Player {
   integrate(dt: number, gravityDir: number, windX: number): void {
     const c = CONFIG.player;
 
-    // Horizontal: snap toward the input-driven target speed.
-    const targetVx = this.moveX * this.speed;
+    // Horizontal: snap toward the input-driven target speed (slowed by time shard).
+    const slow = this.slowT > 0 ? CONFIG.powerups.timeSlow : 1;
+    const targetVx = this.moveX * this.speed * slow;
     this.vx += (targetVx - this.vx) * Math.min(1, dt * 12);
     this.vx += windX * dt;
 
@@ -146,6 +149,11 @@ export class Player {
       if (this.powerupT <= 0) this.powerup = null;
     }
 
+    // Time-shard slow timer.
+    if (this.slowT > 0) {
+      this.slowT = Math.max(0, this.slowT - dt);
+    }
+
     // Trail (render only).
     this.trail.push({ x: this.x, y: this.y });
     if (this.trail.length > CONFIG.effects.trailLength) this.trail.shift();
@@ -168,6 +176,7 @@ export class Player {
       dy: this.dashDy,
       powerup: this.powerup,
       powerupT: this.powerupT,
+      slowT: this.slowT,
       dashing: this.dashT > 0,
       kickChain: this.kickChain,
       firstBlood: this.firstBlood,

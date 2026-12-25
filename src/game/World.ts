@@ -71,6 +71,14 @@ export class World {
   private platforms: { x: number; y: number; w: number; life: number }[] = [];
   private flipTimer = 0;
 
+  // Active power-up zones / auras. Bounded: entries expire on their timers and
+  // spawns are rate-limited by the one-slot pickup/hold rule, so these arrays
+  // can never grow without bound.
+  blackHoles: { x: number; y: number; life: number; ownerId: string }[] = [];
+  decoys: { x: number; y: number; life: number }[] = [];
+  /** Set once the first dash-steal knockout has converted a player to shadow. */
+  private firstBloodAwarded = false;
+
   constructor(opts: WorldOptions) {
     this.opts = opts;
     this.rng = new RNG(opts.seed);
@@ -124,6 +132,8 @@ export class World {
     this.resolveCombat();
     this.resolvePickupCollision();
     this.updatePickups(dt);
+    this.updateBlackHoles(dt);
+    this.updateDecoys(dt);
 
     if (this.time >= CONFIG.sim.matchSeconds) this.endMatch();
   }
@@ -310,7 +320,10 @@ export class World {
   /** Grant a held power-up to the player (starts its effect lifetime). */
   private usePowerUp(p: Player): void {
     if (p.powerup === null || p.shadow) return;
-    p.powerupT = CONFIG.powerups.duration;
+    const type = p.powerup;
+    // Mirror shield lasts its own config duration; everything else uses the
+    // generic power-up lifetime.
+    p.powerupT = type === 'mirror' ? CONFIG.powerups.shieldDuration : CONFIG.powerups.duration;
     p.chainAction();
     this.events.push({
       type: 'powerup',
@@ -319,6 +332,114 @@ export class World {
       intensity: 0.8,
       playerId: p.id,
     });
+
+    if (type === 'chain') this.activateChain(p);
+    else if (type === 'blackhole') this.spawnBlackHole(p);
+    else if (type === 'timeshard') this.activateTimeShard(p);
+    else if (type === 'decoy') this.spawnDecoy(p);
+    // 'mirror' is a passive shield: active while powerupT > 0, consumed on
+    // the first reflected dash (see applyDashHit).
+  }
+
+  /** Chain lightning: zap the nearest rival(s), stealing light each hop. */
+  private activateChain(attacker: Player): void {
+    const light = CONFIG.powerups.chainLight;
+    const jumps = CONFIG.powerups.chainJumps;
+    const zapped: Player[] = [];
+    let current: Player | null = attacker;
+    for (let hop = 0; hop < jumps; hop++) {
+      let target: Player | null = null;
+      let bestD = Infinity;
+      for (const other of this.players) {
+        if (other === current || other === attacker || other.shadow) continue;
+        if (zapped.includes(other)) continue;
+        const d = dist(current.x, current.y, other.x, other.y);
+        if (d < bestD) {
+          bestD = d;
+          target = other;
+        }
+      }
+      if (!target) break;
+      zapped.push(target);
+      const stole = Math.min(light, target.light);
+      target.gainLight(-stole);
+      attacker.gainLight(stole);
+      target.chainAction();
+      this.events.push({
+        type: 'hit',
+        x: target.x,
+        y: target.y,
+        intensity: 0.6,
+        playerId: attacker.id,
+      });
+      if (target.light <= 0) this.makeShadow(target); // chain KO, not first blood
+      current = target;
+    }
+    attacker.chainAction();
+  }
+
+  /** Black hole: a stationary pull zone that drags players and light to the caster. */
+  private spawnBlackHole(p: Player): void {
+    this.blackHoles.push({
+      x: p.x,
+      y: p.y,
+      life: CONFIG.powerups.duration,
+      ownerId: p.id,
+    });
+  }
+
+  private updateBlackHoles(dt: number): void {
+    const radius = CONFIG.powerups.blackHoleRadius;
+    const pull = 70; // px/s toward the hole center
+    const drain = 2; // light/s siphoned from dragged players
+    for (let i = this.blackHoles.length - 1; i >= 0; i--) {
+      const bh = this.blackHoles[i];
+      if (!bh) continue;
+      bh.life -= dt;
+      if (bh.life <= 0) {
+        this.blackHoles.splice(i, 1);
+        continue;
+      }
+      const owner = this.players.find((pl) => pl.id === bh.ownerId);
+      for (const p of this.players) {
+        if (p === owner || p.shadow) continue;
+        const dx = bh.x - p.x;
+        const dy = bh.y - p.y;
+        const len = Math.hypot(dx, dy) || 1;
+        if (len < radius) {
+          p.x += (dx / len) * pull * dt;
+          p.y += (dy / len) * pull * dt;
+          const took = Math.min(drain * dt, p.light);
+          if (took > 0) {
+            p.gainLight(-took);
+            if (owner) owner.gainLight(took);
+            if (p.light <= 0) this.makeShadow(p);
+          }
+        }
+      }
+    }
+  }
+
+  /** Decoy: a fake spark that bots may mistake for a rival. */
+  private spawnDecoy(p: Player): void {
+    this.decoys.push({ x: p.x, y: p.y, life: CONFIG.powerups.duration });
+  }
+
+  private updateDecoys(dt: number): void {
+    for (let i = this.decoys.length - 1; i >= 0; i--) {
+      const d = this.decoys[i];
+      if (!d) continue;
+      d.life -= dt;
+      if (d.life <= 0) this.decoys.splice(i, 1);
+    }
+  }
+
+  /** Time shard: applied directly to victims in activateTimeShard. */
+  private activateTimeShard(p: Player): void {
+    for (const other of this.players) {
+      if (other === p || other.shadow) continue;
+      other.slowT = CONFIG.powerups.duration;
+    }
   }
 
   /** Players collect power-up pickups on contact, filling their one slot. */
@@ -353,14 +474,15 @@ export class World {
     const now = this.time;
     for (let i = 0; i < players.length; i++) {
       const a = players[i];
-      if (!a || a.shadow || a.dashT <= 0) continue;
+      if (!a || a.shadow) continue;
+      const aDash = a.dashT > 0;
       for (let j = i + 1; j < players.length; j++) {
         const b = players[j];
         if (!b || b === a || b.shadow) continue;
         if (dist(a.x, a.y, b.x, b.y) > a.radius + b.radius) continue;
 
-        const aDash = a.dashT > 0;
         const bDash = b.dashT > 0;
+        if (!aDash && !bDash) continue;
         if (aDash && bDash) {
           const counter =
             Math.abs(a.dashStartedAt - b.dashStartedAt) <= dash.counterWindow;
@@ -390,6 +512,27 @@ export class World {
 
   private applyDashHit(attacker: Player, target: Player, now: number): void {
     const dash = CONFIG.dash;
+    const bounce = CONFIG.player.bounce;
+
+    // Mirror shield: reflects the next rival dash that hits the bearer, once.
+    // Counter-window behavior: bounce the attacker back, no light changes.
+    if (target.powerup === 'mirror' && target.powerupT > 0) {
+      target.powerup = null;
+      target.powerupT = 0;
+      attacker.vx = -attacker.vx * bounce;
+      attacker.vy = -attacker.vy * bounce;
+      attacker.chainAction();
+      target.chainAction();
+      this.events.push({
+        type: 'counter',
+        x: target.x,
+        y: target.y,
+        intensity: 0.9,
+        playerId: target.id,
+      });
+      return;
+    }
+
     const stole = Math.min(dash.stealOnHit, target.light);
     target.gainLight(-stole);
     attacker.gainLight(dash.refundOnHit);
@@ -402,7 +545,14 @@ export class World {
       intensity: 0.8,
       playerId: attacker.id,
     });
-    if (target.light <= 0) this.makeShadow(target);
+    if (target.light <= 0) {
+      this.makeShadow(target);
+      // First blood: the first dash-steal knockout of the match.
+      if (!this.firstBloodAwarded) {
+        this.firstBloodAwarded = true;
+        attacker.firstBlood = true;
+      }
+    }
   }
 
   /** Walls, floor, darkness and edge-grinding for one player. */

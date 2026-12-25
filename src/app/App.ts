@@ -269,7 +269,10 @@ export class App {
     if (localPlayer) {
       const gap = world.darknessY - (localPlayer.y - 260);
       this.audio.setPressure(clamp(gap / 260, 0, 1));
+      this.audio.setShadow(localPlayer.shadow);
     }
+    this.audio.setCountdown(world.remaining);
+    this.audio.setBlackout(world.blackout);
     this.audio.handleEvents(events);
 
     this.renderer.sync(snapshot, events, this.settings, 'local');

@@ -109,6 +109,9 @@ export class Renderer {
   private fpsValue = 60;
   private degradeCheckTimer = 0;
 
+  // Particle tracking
+  private activeParticleCount = 0;
+
   // Screenshake
   private shakeMagnitude = 0;
   private shakeTarget = 0;
@@ -131,6 +134,7 @@ export class Renderer {
 
   // Real-time frame tracking
   private lastSyncTime = 0;
+  private lastSnapshotT = 0;
 
   constructor(app: Application) {
     this.stage = app.stage;
@@ -251,6 +255,12 @@ export class Renderer {
     settings: Settings,
     localPlayerId: string,
   ): void {
+    // Auto-detect match restart: if snapshot.t decreases, reset render state.
+    if (snapshot.t < this.lastSnapshotT) {
+      this.reset();
+    }
+    this.lastSnapshotT = snapshot.t;
+
     const now = performance.now();
     let dt = this.lastSyncTime === 0 ? 1 / 60 : (now - this.lastSyncTime) / 1000;
     if (dt <= 0 || dt > 0.2) dt = 1 / 60; // guard against tabs / stalls
@@ -307,7 +317,7 @@ export class Renderer {
     this.drawDarkness(snapshot.darknessY);
 
     // --- Hazards per phase ---
-    this.drawHazards(snapshot);
+    this.drawHazards(snapshot, reduceFlashing);
 
     // --- Pickups ---
     this.drawPickups(snapshot.pickups);
@@ -373,11 +383,27 @@ export class Renderer {
     this.bgGraphics.destroy({ children: true, texture: false });
   }
 
+  /** Reset all render state for a new match (called on match start or restart). */
+  public reset(): void {
+    this.hitStopRemaining = 0;
+    this.slowMoRemaining = 0;
+    this.phaseFlashRemaining = 0;
+    this.shakeMagnitude = 0;
+    this.shakeTarget = 0;
+    this.shakeSeed = 1;
+    this.activeParticleCount = 0;
+    this.lastPhase = null;
+    // Reset all particles in the pool to dead state.
+    this.particles.forEach((p) => {
+      p.life = 0;
+    });
+  }
+
   /* ------------------------------------------------------------------ */
   /* Internal: timing & quality                                         */
   /* ------------------------------------------------------------------ */
 
-  private updateQuality(settings: Settings, dt: number): void {
+private updateQuality(settings: Settings, dt: number): void {
     if (settings.quality !== 'auto') {
       const forced = settings.quality as TierName;
       if (this.tier !== forced) this.tier = forced;
@@ -392,10 +418,14 @@ export class Renderer {
     const degradeFps = CONFIG.quality.degradeFps;
     const targetFps = CONFIG.quality.targetFps;
 
-    if (fps < degradeFps) {
+    // Hysteresis margins to prevent tier oscillation at boundaries
+    const degradeMargin = 3;
+    const upgradeMargin = 3;
+
+    if (fps < degradeFps - degradeMargin) {
       if (this.tier === 'high') this.tier = 'medium';
       else if (this.tier === 'medium') this.tier = 'low';
-    } else if (fps > targetFps) {
+    } else if (fps > targetFps + upgradeMargin) {
       if (this.tier === 'low') this.tier = 'medium';
       else if (this.tier === 'medium') this.tier = 'high';
     }
@@ -519,7 +549,7 @@ export class Renderer {
   /* Internal: hazards per phase                                        */
   /* ------------------------------------------------------------------ */
 
-  private drawHazards(snapshot: WorldSnapshot): void {
+  private drawHazards(snapshot: WorldSnapshot, reduceFlashing: boolean): void {
     const t = snapshot.t;
     const phase = snapshot.phase;
     const hw = CONFIG.shaft.halfWidth;
@@ -622,7 +652,9 @@ export class Renderer {
 
     if (phase === 'blackout') {
       // Global dim vignette over the whole shaft.
-      const pulse = 0.12 + 0.08 * Math.sin(t * TAU * 1.5);
+      // Honor reduceFlashing by dimming the pulse amplitude.
+      const basePulse = 0.12 + 0.08 * Math.sin(t * TAU * 1.5);
+      const pulse = reduceFlashing ? basePulse * 0.5 : basePulse;
       hg.alpha = pulse;
       hg.rect(-hw, top, this.worldW, bottom - top).fill(0x000000);
       hg.alpha = 1;
@@ -869,7 +901,7 @@ export class Renderer {
       }
 
       // Budget guard: don't emit more than remaining pool slots this frame.
-      const budget = Math.max(0, tier.maxParticles - this.countActiveParticles());
+      const budget = Math.max(0, tier.maxParticles - this.getActiveParticleCount());
       count = Math.min(count, budget);
       if (count <= 0) continue;
 
@@ -893,6 +925,7 @@ export class Renderer {
           p.size = 3 * (1 - tt);
           p.alpha = 0.8 * (1 - tt);
         }
+        this.activeParticleCount += count;
         continue;
       }
 
@@ -910,28 +943,26 @@ export class Renderer {
         p.size = 2.5 + Math.random() * 3;
         p.alpha = 0.9;
       }
+      this.activeParticleCount += count;
     }
   }
 
-  private countActiveParticles(): number {
-    // SlotRing doesn't track active count; approximate by life > 0.
-    let n = 0;
-    this.particles.forEach((item) => {
-      const p = item;
-      if (!p) return;
-      if (p.life > 0) n++;
-    });
-    return n;
+  /** Track active particle count incrementally instead of scanning the ring each frame. */
+  private getActiveParticleCount(): number {
+    return this.activeParticleCount;
   }
 
-  private updateAndDrawParticles(dt: number): void {
+private updateAndDrawParticles(dt: number): void {
     const g = this.particlesGraphics;
     g.clear();
     this.particles.forEach((item) => {
       const p = item;
       if (!p) return;
       p.life -= dt;
-      if (p.life <= 0) return;
+      if (p.life <= 0) {
+        this.activeParticleCount--;
+        return;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       const t = p.life / p.maxLife;
@@ -946,14 +977,19 @@ export class Renderer {
   /* ------------------------------------------------------------------ */
 
   private drawFlash(reduceFlashing: boolean): void {
-    if (this.phaseFlashRemaining <= 0) return;
     const g = this.flashOverlay;
+    if (this.phaseFlashRemaining <= 0) {
+      if (g.visible) {
+        g.clear();
+        g.visible = false;
+      }
+      return;
+    }
+    g.visible = true;
     g.clear();
     const baseA = reduceFlashing ? 0.15 : 0.45;
     const alpha = clamp(this.phaseFlashRemaining / 0.25, 0, 1) * baseA;
-    g.alpha = alpha;
-    g.rect(0, 0, this.screenW, this.screenH).fill(0xffffff);
-    g.alpha = 1;
+    g.rect(0, 0, this.screenW, this.screenH).fill({ color: 0xffffff, alpha });
   }
 
   /* ------------------------------------------------------------------ */

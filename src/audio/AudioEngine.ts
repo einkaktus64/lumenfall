@@ -5,6 +5,9 @@ import { clamp, damp, lerp } from '../util/math';
 const NOISE_SECONDS = 2;
 const GRIND_HANG_TIME = 0.6;
 
+/** Max concurrent hit/thump voices; the oldest is stolen when the cap is reached. */
+const MAX_HIT_VOICES = 6;
+
 /** Arpeggio pitch set (A minor), shared by every arpeggio note — no per-note allocation. */
 const ARP_NOTES = [220, 261.63, 329.63, 440, 523.25, 659.25, 783.99, 880] as const;
 
@@ -29,6 +32,13 @@ type ArpVoice = {
  * `setPressure(0..1)` from darkness proximity and runs allocation-free after
  * the music voices have been started. SFX voices are created per event (events
  * are sparse); the per-frame music path allocates nothing.
+ *
+ * Extra state-driven voices (all guarded, never throw):
+ *   setCountdown(s)   soft beep per whole second once remaining <= 10s
+ *   setBlackout(bool) crossfade to darker, sparser music layer (final 30s)
+ *   setShadow(bool)   duck music + sustain low drone while local is a shadow
+ * Mix safety: hit/thump voices are capped at MAX_HIT_VOICES (oldest stolen);
+ * grind stays a single looping voice (one <= any per-type cap).
  */
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -62,6 +72,23 @@ export class AudioEngine {
   private grindTremG: GainNode | null = null;
   private grindStopAt = 0;
   private grindActive = false;
+
+  /* ------------------------------------------------------------------ countdown / blackout / shadow state */
+
+  /** Last whole second that got a countdown beep (-1 = not counting down). */
+  private countdownLastSecond = -1;
+  /** Blackout crossfade amount 0..1, smoothed; drives the darker final-30s layer. */
+  private blackoutAmount = 0;
+  private blackoutTarget = 0;
+  /** Local-player shadow state: duck music slightly + sustain a low drone. */
+  private shadowActive = false;
+  private musicDuck = 1;
+  private musicDuckTarget = 1;
+  private musicBaseGain = 1;
+  /** Sustained low drone for the shadow state; created lazily, never stopped. */
+  private shadowOut: GainNode | null = null;
+  /** Capped hit-voice pool (max MAX_HIT_VOICES); slots are reused, zero alloc when full. */
+  private hitSlots: { osc: OscillatorNode; g: GainNode; started: number; stopTime: number }[] = [];
 
   /* ------------------------------------------------------------------ lifecycle */
 
@@ -147,6 +174,43 @@ export class AudioEngine {
     this.pressureTarget = clamp(p, 0, 1);
   }
 
+  /** Called each frame with `world.remaining` (s). At 10s or below a soft beep
+   * ticks once per whole second; above 10s it stays silent. */
+  setCountdown(secondsRemaining: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const sec = Math.floor(secondsRemaining);
+    if (sec > 10) {
+      this.countdownLastSecond = -1;
+      return;
+    }
+    if (sec <= 0 || sec === this.countdownLastSecond) return;
+    this.countdownLastSecond = sec;
+    this.playCountdownBeep(ctx.currentTime);
+  }
+
+  /** Crossfade the music into the darker, sparser Blackout layer (final 30s).
+   * Reversible: deactivating crossfades back to the normal mix. */
+  setBlackout(active: boolean): void {
+    this.blackoutTarget = active ? 1 : 0;
+  }
+
+  /** Local-player shadow state: ducks music slightly and sustains a low drone. */
+  setShadow(active: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx || this.shadowActive === active) return;
+    const t = ctx.currentTime;
+    this.shadowActive = active;
+    this.musicDuckTarget = active ? 0.72 : 1;
+    this.ensureShadowDrone(t);
+    const out = this.shadowOut;
+    if (out) {
+      out.gain.cancelScheduledValues(t);
+      out.gain.setValueAtTime(out.gain.value, t);
+      out.gain.setTargetAtTime(active ? 0.05 : 0, t, 0.25);
+    }
+  }
+
   setSettings(settings: Settings): void {
     this.applySettings(settings);
   }
@@ -187,6 +251,8 @@ export class AudioEngine {
     this.grindLfoG = null;
     this.grindTrem = null;
     this.grindTremG = null;
+    this.shadowOut = null;
+    this.hitSlots = [];
   }
 
   /* ------------------------------------------------------------------ events */
@@ -318,6 +384,7 @@ export class AudioEngine {
     this.patch(g, panX);
     osc.start(t);
     osc.stop(t + 0.22);
+    this.registerHitVoice(osc, g, t, t + 0.22);
 
     if (nb) {
       const src = ctx.createBufferSource();
@@ -379,6 +446,7 @@ export class AudioEngine {
     this.patch(g, panX);
     osc.start(t);
     osc.stop(t + 0.18);
+    this.registerHitVoice(osc, g, t, t + 0.18);
 
     if (nb) {
       const src = ctx.createBufferSource();
@@ -565,6 +633,100 @@ export class AudioEngine {
       src.start(t);
       src.stop(t + 2.3);
     }
+  }
+
+  /** Allocate a slot from the capped hit-voice pool, stealing (fading out) the
+   * oldest voice when full. Keeps concurrent hit/thump voices <= MAX_HIT_VOICES
+   * with zero allocations once the pool is full. */
+  private registerHitVoice(osc: OscillatorNode, g: GainNode, started: number, stopTime: number): void {
+    const slots = this.hitSlots;
+    let free = -1;
+    let oldest = -1;
+    let oldestT = Infinity;
+    for (let i = 0; i < slots.length; i++) {
+      const s = slots[i];
+      if (!s) continue;
+      if (s.stopTime <= started) {
+        if (free < 0) free = i;
+      } else if (s.started < oldestT) {
+        oldestT = s.started;
+        oldest = i;
+      }
+    }
+    let slot = free;
+    if (slot < 0) {
+      if (slots.length >= MAX_HIT_VOICES) {
+        const victim = slots[oldest];
+        if (!victim) return;
+        victim.g.gain.cancelScheduledValues(started);
+        victim.g.gain.setValueAtTime(victim.g.gain.value, started);
+        victim.g.gain.exponentialRampToValueAtTime(0.0001, started + 0.06);
+        try {
+          victim.osc.stop(started + 0.06);
+        } catch {
+          // ignore
+        }
+        slot = oldest;
+      } else {
+        slots.push({ osc, g, started, stopTime });
+        return;
+      }
+    }
+    if (slot < 0) return;
+    slots[slot] = { osc, g, started, stopTime };
+  }
+
+  /** Soft center-panned beep; one per whole second during the final 10s. */
+  private playCountdownBeep(t: number): void {
+    const ctx = this.ctx;
+    const sfx = this.sfxGain;
+    if (!ctx || !sfx) return;
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(700, t);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.1, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    osc.connect(g);
+    g.connect(sfx);
+    osc.start(t);
+    osc.stop(t + 0.16);
+  }
+
+  /** Lazily create the sustained low drone used while the local player is a shadow. */
+  private ensureShadowDrone(t: number): void {
+    const ctx = this.ctx;
+    const music = this.musicGain;
+    if (!ctx || !music || this.shadowOut) return;
+
+    const o1 = ctx.createOscillator();
+    o1.type = 'sine';
+    o1.frequency.setValueAtTime(55, t);
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.setValueAtTime(61, t); // detuned pair: slow, moody beat
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(220, t);
+    const g1 = ctx.createGain();
+    g1.gain.setValueAtTime(0.04, t);
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.04, t);
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0, t);
+
+    o1.connect(g1);
+    o2.connect(g2);
+    g1.connect(f);
+    g2.connect(f);
+    f.connect(out);
+    out.connect(music);
+
+    o1.start(t);
+    o2.start(t);
+
+    this.shadowOut = out;
   }
 
   /* ------------------------------------------------------------------ grind voice (looping scrape) */
@@ -780,7 +942,8 @@ export class AudioEngine {
     const { osc, gain } = best;
     osc.frequency.cancelScheduledValues(sched);
     osc.frequency.setValueAtTime(freq, sched);
-    const peak = lerp(0.04, 0.1, p);
+    // Sparser notes under Blackout.
+    const peak = lerp(0.04, 0.1, p) * (1 - 0.4 * this.blackoutAmount);
     gain.gain.cancelScheduledValues(sched);
     gain.gain.setValueAtTime(gain.gain.value, sched);
     gain.gain.linearRampToValueAtTime(peak, sched + 0.04);
@@ -813,24 +976,35 @@ export class AudioEngine {
     this.pressure = damp(this.pressure, this.pressureTarget, 2.5, dt);
     const p = clamp(this.pressure, 0, 1);
 
+    this.blackoutAmount = damp(this.blackoutAmount, this.blackoutTarget, 2.0, dt);
+    const b = clamp(this.blackoutAmount, 0, 1);
+
+    this.musicDuck = damp(this.musicDuck, this.musicDuckTarget, 2.5, dt);
+    const music = this.musicGain;
+    if (music) music.gain.setTargetAtTime(this.musicBaseGain * this.musicDuck, now, 0.2);
+
+    // Pad: quieter and much darker under Blackout.
     const padOut = this.padOut;
-    if (padOut) padOut.gain.setTargetAtTime(lerp(0.005, 0.06, p), now, 0.15);
+    if (padOut)
+      padOut.gain.setTargetAtTime(lerp(0.005, 0.06, p) * (1 - 0.7 * b), now, 0.15);
     const padFilter = this.padFilter;
     if (padFilter)
-      padFilter.frequency.setTargetAtTime(lerp(200, 6000, p), now, 0.25);
+      padFilter.frequency.setTargetAtTime(lerp(lerp(200, 6000, p), 450, b), now, 0.25);
 
     const tension = p > 0.4 ? (p - 0.4) / 0.6 : 0;
     const tensionGain = this.tensionGain;
-    if (tensionGain) tensionGain.gain.setTargetAtTime(tension * 0.05, now, 0.2);
+    if (tensionGain)
+      tensionGain.gain.setTargetAtTime(tension * 0.05 * (1 - 0.8 * b), now, 0.2);
     const tensionFilt = this.tensionFilt;
     if (tensionFilt)
       tensionFilt.frequency.setTargetAtTime(lerp(800, 7000, p), now, 0.25);
 
     const rumble = p > 0.8 ? (p - 0.8) / 0.2 : 0;
     const rumOut = this.rumOut;
-    if (rumOut) rumOut.gain.setTargetAtTime(rumble * 0.04, now, 0.3);
+    // Sub drone is forced up under Blackout even at low pressure.
+    if (rumOut) rumOut.gain.setTargetAtTime(rumble * 0.04 + b * 0.05, now, 0.3);
 
-    const interval = lerp(0.45, 0.11, p);
+    const interval = lerp(0.45, 0.11, p) * (1 + 1.6 * b);
     this.musicAccum += dt;
     while (this.musicAccum >= interval) {
       this.musicAccum -= interval;
@@ -865,7 +1039,10 @@ export class AudioEngine {
     const sfx = this.sfxGain;
     if (master)
       master.gain.value = clamp(settings.volumeMaster * CONFIG.audio.master, 0, 1);
-    if (music) music.gain.value = clamp(settings.volumeMusic * CONFIG.audio.music, 0, 1);
+    if (music) {
+      music.gain.value = clamp(settings.volumeMusic * CONFIG.audio.music, 0, 1);
+      this.musicBaseGain = music.gain.value;
+    }
     if (sfx) sfx.gain.value = clamp(settings.volumeSfx * CONFIG.audio.sfx, 0, 1);
   }
 }

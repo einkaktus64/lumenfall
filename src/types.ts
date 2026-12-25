@@ -61,6 +61,8 @@ export interface PlayerSnapshot {
   /** Active power-up (null if none). */
   powerup: PowerUpType | null;
   powerupT: number;
+  /** Time-shard slow timer (s remaining); scales move speed while > 0. */
+  slowT: number;
   /** Whether this player is currently dashing into something (for counters). */
   dashing: boolean;
   /** Wall-kick chain count. */
