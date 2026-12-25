@@ -3,12 +3,15 @@
 export interface TitleCallbacks {
   onQuick: (difficulty: 'easy' | 'medium' | 'hard') => void;
   onDaily: () => void;
+  onSettings: () => void;
+  onOnline: () => void;
   bestScore: number;
 }
 
 export interface PauseCallbacks {
   onResume: () => void;
   onQuit: () => void;
+  onSettings: () => void;
 }
 
 const STYLE_ID = 'lf-screens-style';
@@ -65,14 +68,17 @@ export function buildTitle(cb: TitleCallbacks): HTMLElement {
     <div class="lf-logo">LUMENFALL</div>
     <div class="lf-tag">Light is life &middot; Light is score</div>
     <div class="lf-best">${cb.bestScore > 0 ? `Best score: ${Math.floor(cb.bestScore).toLocaleString()}` : 'The dark is waiting'}</div>
-    <button class="lf-btn ghost" data-act="hint">How to play</button>
+    <div class="lf-btn-row">
+      <button class="lf-btn ghost" data-act="hint">How to play</button>
+      <button class="lf-btn ghost" data-act="settings">Settings</button>
+    </div>
     <div class="lf-btn-row">
       <button class="lf-btn" data-diff="easy">Easy</button>
       <button class="lf-btn primary" data-diff="medium">Medium</button>
       <button class="lf-btn" data-diff="hard">Hard</button>
     </div>
     <button class="lf-btn" data-act="daily">Daily challenge</button>
-    <button class="lf-btn disabled" data-act="online" title="Coming soon">Online &mdash; soon</button>
+    <button class="lf-btn" data-act="online">Online</button>
     <div class="lf-small" id="lf-help" hidden>
       WASD / arrows to move &middot; Space to dash (costs 10 light) &middot; Q wall kick &middot;
       Shift fast-fall &middot; E use power-up.<br/>
@@ -91,6 +97,12 @@ export function buildTitle(cb: TitleCallbacks): HTMLElement {
     switch (t.dataset['act']) {
       case 'daily':
         cb.onDaily();
+        break;
+      case 'settings':
+        cb.onSettings();
+        break;
+      case 'online':
+        cb.onOnline();
         break;
       case 'hint': {
         const help = root.querySelector<HTMLElement>('#lf-help');
@@ -113,11 +125,13 @@ export function buildPause(cb: PauseCallbacks): HTMLElement {
   root.innerHTML = `
     <div class="lf-logo" style="font-size:2.4rem">PAUSED</div>
     <button class="lf-btn primary" data-act="resume">Resume</button>
+    <button class="lf-btn ghost" data-act="settings">Settings</button>
     <button class="lf-btn ghost" data-act="quit">Quit to title</button>
   `;
   root.addEventListener('click', (e) => {
     const act = (e.target as HTMLElement).dataset['act'];
     if (act === 'resume') cb.onResume();
+    else if (act === 'settings') cb.onSettings();
     else if (act === 'quit') cb.onQuit();
   });
   return root;

@@ -387,7 +387,8 @@ export class InputManager {
     this.aimAssistDash(dir);
   }
 
-  private resetHeld(): void {
+  /** Clear held keys/touches (called on pause, blur and match teardown). */
+  resetHeld(): void {
     this.keysHeld.clear();
     this.padPrev.clear();
     this.joyTouchId = -1;

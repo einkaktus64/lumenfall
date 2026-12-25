@@ -5,7 +5,7 @@
  */
 
 export {
-  type NetSession,
+  NetSession,
   type NetSessionEvents,
   type NetSessionOptions,
 } from './session';
